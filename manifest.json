@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
   "name": "YT Adjust",
-  "version": "2.4.5",
+  "version": "2.6.0",
   "description": "Lightweight YouTube enhancer — auto quality, sponsor skip, volume gesture, speed control, volume boost, mini-player, and picture-in-picture.",
   "author": "Sheikh Technology LLC",
   "minimum_chrome_version": "111",
   "permissions": ["storage"],
   "host_permissions": ["https://*.youtube.com/*", "https://sponsor.ajay.app/*"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "dist/background.js"
   },
   "action": {
     "default_title": "YT Adjust",
@@ -31,10 +31,12 @@
         "https://studio.youtube.com/*",
         "https://music.youtube.com/*",
         "https://accounts.youtube.com/*",
-        "https://tv.youtube.com/*"
+        "https://tv.youtube.com/*",
+        "https://*.youtube.com/live_chat*",
+        "https://*.youtube.com/embed/*"
       ],
-      "js": ["content/isolated.js"],
-      "run_at": "document_idle"
+      "js": ["dist/isolated.js"],
+      "run_at": "document_start"
     },
     {
       "matches": ["https://*.youtube.com/*"],
@@ -42,9 +44,11 @@
         "https://studio.youtube.com/*",
         "https://music.youtube.com/*",
         "https://accounts.youtube.com/*",
-        "https://tv.youtube.com/*"
+        "https://tv.youtube.com/*",
+        "https://*.youtube.com/live_chat*",
+        "https://*.youtube.com/embed/*"
       ],
-      "js": ["content/main.js"],
+      "js": ["dist/main.js"],
       "run_at": "document_idle",
       "world": "MAIN"
     }

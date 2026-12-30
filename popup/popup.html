@@ -5,192 +5,326 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="dark">
     <title>YT Adjust Settings</title>
-    <link rel="stylesheet" href="popup.css">
     <style>
-        /* Immediate zero-delay paint styles */
+        /* Critical frame-0 styles prevent white flash and layout shift before dist/popup.css parses */
         html, body {
-            width: 290px;
-            max-height: 580px;
-            background-color: #0e0e10;
-            color: #f2f2f2;
+            inline-size: 360px;
+            max-block-size: 580px;
+            background-color: #0f0f0f;
+            color: #f1f1f1;
             margin: 0;
             padding: 0;
             overflow-x: hidden;
             overflow-y: auto;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: Roboto, "YouTube Sans", "Segoe UI", Arial, sans-serif;
             color-scheme: dark;
+        }
+        [hidden] {
+            display: none !important;
         }
         select, option {
             color-scheme: dark;
         }
     </style>
+    <link rel="stylesheet" href="../dist/popup.css">
 </head>
 <body>
+    <!-- Compact YouTube Carbon Masthead -->
     <header class="header">
-        <div class="logo-group">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="logo-icon" aria-hidden="true"><path d="M4.93 19.07A10 10 0 1 1 19.07 19.07"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>
-            <h1>YT Adjust</h1>
+        <div class="brand-cluster">
+            <div class="brand-mark" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4.93 19.07A10 10 0 1 1 19.07 19.07"/>
+                    <path d="M12 12l4.5-4.5"/>
+                    <circle cx="12" cy="12" r="2" fill="currentColor"/>
+                </svg>
+            </div>
+            <div class="brand-text">
+                <h1>YT Adjust</h1>
+                <span class="version">v2.6.0</span>
+                <span id="activeCountPill" class="active-pill">
+                    <span id="activeCountText" class="active-count" aria-live="polite">7/8 on</span>
+                </span>
+            </div>
         </div>
         <div class="header-actions">
-            <button type="button" id="resetDefaultsBtn" class="reset-btn" title="Reset all settings to defaults" aria-label="Reset all settings to defaults">Reset</button>
-            <span class="version">v2.4.5</span>
+            <label class="toggle-switch master-switch" title="Pause or resume YT Adjust on all YouTube tabs">
+                <input type="checkbox" id="extensionEnabled" role="switch" aria-label="Enable YT Adjust" checked>
+                <span class="slider"></span>
+            </label>
         </div>
     </header>
 
-    <main class="content">
-        <!-- 1. Quality -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="qualitySelect">Quality</label>
-                <div class="inline-controls" id="qualitySelectorRow">
-                    <select id="qualitySelect" class="custom-select" aria-label="Preferred video quality">
-                        <option value="highres">4K</option>
-                        <option value="hd1440">1440p</option>
-                        <option value="hd1080" selected>1080p</option>
-                        <option value="hd720">720p</option>
-                        <option value="large">480p</option>
-                        <option value="auto">Auto</option>
-                    </select>
+    <!-- Contextual Now Playing / Ready Strip -->
+    <section class="live-strip" id="liveBar" aria-label="Current YouTube tab">
+        <!-- Non-watch / idle fallback (visible immediately at frame 0 to prevent CLS) -->
+        <div class="live-idle" id="liveIdleView">
+            <div class="live-idle-copy">
+                <span class="live-status-dot" id="liveStatusDot" aria-hidden="true"></span>
+                <span class="live-idle-text" id="liveIdleText">Ready on YouTube</span>
+            </div>
+            <button type="button" id="openYoutubeBtn" class="ghost-btn">Open YouTube</button>
+        </div>
+
+        <!-- Active YouTube watch-page live remote -->
+        <div class="live-watch" id="liveWatchView" hidden>
+            <div class="live-meta-row">
+                <span class="live-title" id="liveTitle">YouTube video</span>
+                <span class="live-badge" id="liveQualityBadge">1080p</span>
+            </div>
+            <div class="live-controls-row">
+                <div class="speed-presets" id="liveSpeedGroup" role="group" aria-label="Quick playback speed">
+                    <button type="button" class="preset-pill" data-speed="1" aria-pressed="false">1x</button>
+                    <button type="button" class="preset-pill" data-speed="1.25" aria-pressed="false">1.25x</button>
+                    <button type="button" class="preset-pill" data-speed="1.5" aria-pressed="false">1.5x</button>
+                    <button type="button" class="preset-pill" data-speed="2" aria-pressed="false">2x</button>
+                </div>
+                <div class="live-quick-actions">
+                    <button type="button" id="liveBoostBtn" class="quick-toggle-btn" aria-pressed="false" title="Toggle volume boost on active video">Boost</button>
+                    <button type="button" id="livePipBtn" class="quick-toggle-btn" aria-pressed="false" title="Toggle Picture-in-Picture (Alt + P)">PiP</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Primary 3-Tab Navigation (roving tabindex + arrow keys, selection follows focus) -->
+    <nav class="tab-bar" role="tablist" aria-label="YT Adjust sections" id="popupTablist">
+        <button type="button" class="tab-btn" role="tab" id="tab-controls" aria-selected="true" tabindex="0" data-panel="panel-controls">Controls</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-sponsorblock" aria-selected="false" tabindex="-1" data-panel="panel-sponsorblock">SponsorBlock</button>
+        <button type="button" class="tab-btn" role="tab" id="tab-shortcuts" aria-selected="false" tabindex="-1" data-panel="panel-shortcuts">Shortcuts</button>
+    </nav>
+
+    <main class="content" id="mainContent">
+        <!-- TAB PANEL 1: Playback, Controls & Viewport -->
+        <div role="tabpanel" id="panel-controls" aria-labelledby="tab-controls">
+            <div class="panel-body">
+                <div class="setting-row">
+                    <label class="setting-label" for="qualitySelect">Auto quality</label>
+                    <div class="inline-controls" id="qualitySelectorRow">
+                        <select id="qualitySelect" name="quality" class="custom-select" aria-label="Preferred video quality">
+                            <option value="highres">4K</option>
+                            <option value="hd1440">1440p</option>
+                            <option value="hd1080" selected>1080p</option>
+                            <option value="hd720">720p</option>
+                            <option value="large">480p</option>
+                            <option value="auto">Auto</option>
+                        </select>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="qualityEnabled" role="switch" aria-label="Enable auto quality" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <label class="setting-label" for="speedStep">
+                        <span>Speed control</span>
+                        <span class="hint">Shift + Scroll</span>
+                    </label>
+                    <div class="inline-controls" id="speedSelectorRow">
+                        <select id="speedStep" name="speedStep" class="custom-select" aria-label="Playback speed step">
+                            <option value="0.1">0.1x</option>
+                            <option value="0.25" selected>0.25x</option>
+                            <option value="0.5">0.5x</option>
+                        </select>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="speedControlEnabled" role="switch" aria-label="Enable speed control" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <label class="setting-label" for="volumeBoostLevel">Volume boost</label>
+                    <div class="inline-controls" id="boostSelectorRow">
+                        <select id="volumeBoostLevel" name="volumeBoostLevel" class="custom-select" aria-label="Volume boost level">
+                            <option value="1.5" selected>150%</option>
+                            <option value="2">200%</option>
+                            <option value="3">300%</option>
+                        </select>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="volumeBoostEnabled" role="switch" aria-label="Enable volume boost" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="panel-divider" aria-hidden="true"></div>
+
+                <div class="setting-block">
+                    <div class="setting-row">
+                        <label class="setting-label" for="volumeGestureEnabled">
+                            <span>Volume gesture</span>
+                            <span class="hint">Right-click + Scroll</span>
+                        </label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="volumeGestureEnabled" role="switch" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="sub-settings indented-sub" id="volumeSettings">
+                        <div class="slider-row">
+                            <label class="sub-label" for="volumeStep">Scroll step</label>
+                            <input type="range" id="volumeStep" name="volumeStep" min="1" max="10" step="1" value="5" class="custom-slider" aria-valuetext="5% per scroll tick">
+                            <span id="volumeStepValue" class="value-display">5%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <label class="setting-label" for="miniPlayerEnabled">Scroll mini-player</label>
                     <label class="toggle-switch">
-                        <input type="checkbox" id="qualityEnabled" aria-label="Enable auto quality" checked>
+                        <input type="checkbox" id="miniPlayerEnabled" role="switch" checked>
                         <span class="slider"></span>
                     </label>
                 </div>
-            </div>
-        </section>
 
-        <!-- 2. SponsorBlock -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="sponsorblockEnabled">SponsorBlock</label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="sponsorblockEnabled" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            
-            <div class="sub-settings" id="sponsorblockSettings">
-                <div class="setting-subrow">
-                    <label class="sub-label" for="sponsorblockNotify">Show skip toast</label>
-                    <label class="toggle-switch mini">
-                        <input type="checkbox" id="sponsorblockNotify" checked>
-                        <span class="slider"></span>
+                <div class="setting-block">
+                    <div class="setting-row">
+                        <label class="setting-label" for="pipEnabled">
+                            <span>Picture-in-Picture</span>
+                            <span class="hint">Alt + P</span>
+                        </label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="pipEnabled" role="switch" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="sub-settings indented-sub" id="pipSettings">
+                        <div class="setting-subrow">
+                            <label class="sub-label" for="pipAutoOnTabSwitch">Auto-PiP on tab switch</label>
+                            <label class="toggle-switch mini">
+                                <input type="checkbox" id="pipAutoOnTabSwitch" role="switch" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <label class="setting-label" for="pauseOtherTabsEnabled">
+                        <span>Pause other tabs</span>
+                        <span class="hint">Single audio</span>
                     </label>
-                </div>
-                <div class="chips-grid">
-                    <label class="chip"><input type="checkbox" value="sponsor" class="category-cb" checked><span>Sponsor</span></label>
-                    <label class="chip"><input type="checkbox" value="selfpromo" class="category-cb" checked><span>Promo</span></label>
-                    <label class="chip"><input type="checkbox" value="interaction" class="category-cb" checked><span>Interaction</span></label>
-                    <label class="chip"><input type="checkbox" value="intro" class="category-cb"><span>Intro</span></label>
-                    <label class="chip"><input type="checkbox" value="outro" class="category-cb"><span>Outro</span></label>
-                    <label class="chip"><input type="checkbox" value="preview" class="category-cb"><span>Preview</span></label>
-                    <label class="chip"><input type="checkbox" value="filler" class="category-cb"><span>Filler</span></label>
-                    <label class="chip"><input type="checkbox" value="music_offtopic" class="category-cb"><span>Music</span></label>
-                </div>
-            </div>
-        </section>
-
-        <!-- 3. Volume Gestures -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="volumeGestureEnabled">Volume Gesture <small>(Right-click + Scroll)</small></label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="volumeGestureEnabled" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="sub-settings" id="volumeSettings">
-                <div class="slider-row">
-                    <label class="sub-label" for="volumeStep">Step</label>
-                    <input type="range" id="volumeStep" min="1" max="10" step="1" value="5" class="custom-slider">
-                    <span id="volumeStepValue" class="value-display">5%</span>
-                </div>
-            </div>
-        </section>
-
-        <!-- 4. Speed Control -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="speedStep">Speed Control <small>(Shift + Scroll)</small></label>
-                <div class="inline-controls" id="speedSelectorRow">
-                    <select id="speedStep" class="custom-select" aria-label="Playback speed step">
-                        <option value="0.1">0.1x</option>
-                        <option value="0.25" selected>0.25x</option>
-                        <option value="0.5">0.5x</option>
-                    </select>
                     <label class="toggle-switch">
-                        <input type="checkbox" id="speedControlEnabled" aria-label="Enable speed control" checked>
+                        <input type="checkbox" id="pauseOtherTabsEnabled" role="switch">
                         <span class="slider"></span>
                     </label>
                 </div>
             </div>
-        </section>
+        </div>
 
-        <!-- 5. Boost & Mini Player -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="volumeBoostLevel">Volume Boost</label>
-                <div class="inline-controls" id="boostSelectorRow">
-                    <select id="volumeBoostLevel" class="custom-select" aria-label="Volume boost level">
-                        <option value="1.5" selected>150%</option>
-                        <option value="2">200%</option>
-                        <option value="3">300%</option>
-                    </select>
+        <!-- TAB PANEL 2: SponsorBlock -->
+        <div role="tabpanel" id="panel-sponsorblock" aria-labelledby="tab-sponsorblock" hidden>
+            <div class="panel-body">
+                <div class="setting-row">
+                    <label class="setting-label" for="sponsorblockEnabled">Auto-skip segments</label>
                     <label class="toggle-switch">
-                        <input type="checkbox" id="volumeBoostEnabled" aria-label="Enable volume boost" checked>
+                        <input type="checkbox" id="sponsorblockEnabled" role="switch" aria-label="Enable SponsorBlock" checked>
                         <span class="slider"></span>
                     </label>
                 </div>
-            </div>
-        </section>
 
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="miniPlayerEnabled">Scroll Mini-Player</label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="miniPlayerEnabled" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-        </section>
+                <div class="stats-strip" id="sbStatsBar">
+                    <span class="stats-summary" id="sbStatsSummary">0 segments skipped &middot; 0s saved</span>
+                    <button type="button" id="clearStatsBtn" class="text-action-btn" aria-label="Clear SponsorBlock stats">Clear</button>
+                </div>
 
-        <!-- 7. Picture-in-Picture -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="pipEnabled">Picture-in-Picture <small>(Alt+P)</small></label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="pipEnabled" checked>
-                    <span class="slider"></span>
-                </label>
-            </div>
-            <div class="sub-settings" id="pipSettings">
-                <div class="setting-subrow">
-                    <label class="sub-label" for="pipAutoOnTabSwitch">Auto-PiP on tab switch</label>
-                    <label class="toggle-switch mini">
-                        <input type="checkbox" id="pipAutoOnTabSwitch" checked>
-                        <span class="slider"></span>
-                    </label>
+                <div class="sub-settings" id="sponsorblockSettings">
+                    <div class="setting-subrow">
+                        <label class="sub-label" for="sponsorblockNotify">Skip toast with Undo</label>
+                        <label class="toggle-switch mini">
+                            <input type="checkbox" id="sponsorblockNotify" role="switch" checked>
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+
+                    <div class="presets-row" id="sbPresetsRow" role="group" aria-label="SponsorBlock category presets">
+                        <span class="sub-label">Preset</span>
+                        <div class="preset-btn-group">
+                            <button type="button" class="preset-pill" data-preset="recommended">Recommended</button>
+                            <button type="button" class="preset-pill" data-preset="all">All</button>
+                            <button type="button" class="preset-pill" data-preset="minimal">Minimal</button>
+                        </div>
+                    </div>
+
+                    <div class="chips-grid" id="sponsorblockChipsGrid" role="group" aria-label="SponsorBlock skip categories">
+                        <label class="chip" data-cat="sponsor"><input type="checkbox" value="sponsor" class="category-cb" checked><span><i class="chip-dot" aria-hidden="true"></i>Sponsor</span></label>
+                        <label class="chip" data-cat="selfpromo"><input type="checkbox" value="selfpromo" class="category-cb" checked><span><i class="chip-dot" aria-hidden="true"></i>Promo</span></label>
+                        <label class="chip" data-cat="interaction"><input type="checkbox" value="interaction" class="category-cb" checked><span><i class="chip-dot" aria-hidden="true"></i>Interact</span></label>
+                        <label class="chip" data-cat="intro"><input type="checkbox" value="intro" class="category-cb"><span><i class="chip-dot" aria-hidden="true"></i>Intro</span></label>
+                        <label class="chip" data-cat="outro"><input type="checkbox" value="outro" class="category-cb"><span><i class="chip-dot" aria-hidden="true"></i>Outro</span></label>
+                        <label class="chip" data-cat="preview"><input type="checkbox" value="preview" class="category-cb"><span><i class="chip-dot" aria-hidden="true"></i>Preview</span></label>
+                        <label class="chip" data-cat="filler"><input type="checkbox" value="filler" class="category-cb"><span><i class="chip-dot" aria-hidden="true"></i>Filler</span></label>
+                        <label class="chip" data-cat="music_offtopic"><input type="checkbox" value="music_offtopic" class="category-cb"><span><i class="chip-dot" aria-hidden="true"></i>Music</span></label>
+                    </div>
                 </div>
             </div>
-        </section>
+        </div>
 
-        <!-- 8. Pause Other Tabs -->
-        <section class="group">
-            <div class="setting-row">
-                <label class="setting-label" for="pauseOtherTabsEnabled">Pause Other Tabs <small>(Single Audio)</small></label>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="pauseOtherTabsEnabled">
-                    <span class="slider"></span>
-                </label>
+        <!-- TAB PANEL 3: Shortcuts & Backup -->
+        <div role="tabpanel" id="panel-shortcuts" aria-labelledby="tab-shortcuts" hidden>
+            <div class="panel-body">
+                <div class="shortcuts-list" role="list" aria-label="Player gestures and keyboard shortcuts">
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Adjust volume</span>
+                        <kbd class="kbd-combo">Right-click + Scroll</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Adjust speed</span>
+                        <kbd class="kbd-combo">Shift + Scroll</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Cycle / reset speed</span>
+                        <kbd class="kbd-combo">Click / Right-click</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Fine speed over button</span>
+                        <kbd class="kbd-combo">Hover + Scroll</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Cycle boost level</span>
+                        <kbd class="kbd-combo">Right-click Boost</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Picture-in-Picture</span>
+                        <kbd class="kbd-combo">Alt + P</kbd>
+                    </div>
+                    <div class="shortcut-row" role="listitem">
+                        <span class="shortcut-action">Undo SponsorBlock skip</span>
+                        <kbd class="kbd-combo">Enter</kbd>
+                    </div>
+                </div>
+
+                <div class="panel-divider" aria-hidden="true"></div>
+
+                <div class="backup-row">
+                    <span class="setting-label">Settings backup</span>
+                    <div class="backup-actions">
+                        <button type="button" id="exportSettingsBtn" class="ghost-btn">Export JSON</button>
+                        <button type="button" id="importSettingsBtn" class="ghost-btn">Import JSON</button>
+                        <input type="file" id="importSettingsInput" accept="application/json,.json" hidden>
+                    </div>
+                </div>
             </div>
-        </section>
+        </div>
     </main>
 
+    <!-- Mounted status / Undo toast region (never shifts document layout) -->
+    <div id="popupToast" class="popup-toast" role="status" aria-live="polite" hidden>
+        <span id="popupToastText" class="popup-toast-text"></span>
+        <button type="button" id="popupToastUndoBtn" class="toast-undo-btn" hidden>Undo</button>
+    </div>
+
     <footer class="footer">
-        <div class="brand">Sheikh Technology LLC</div>
-        <div class="attribution">SponsorBlock data by sponsor.ajay.app</div>
+        <div class="footer-meta">
+            <span class="brand">Sheikh Technology LLC</span>
+            <span class="footer-sep" aria-hidden="true">&middot;</span>
+            <span class="attribution">sponsor.ajay.app</span>
+        </div>
+        <button type="button" id="resetDefaultsBtn" class="reset-btn" title="Reset all settings to defaults" aria-label="Reset all settings to defaults">Reset</button>
     </footer>
 
-    <script src="popup.js"></script>
+    <script src="../dist/popup.js"></script>
 </body>
 </html>

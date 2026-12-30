@@ -1,106 +1,19 @@
 /**
- * Ambient type definitions for YT Adjust Chrome Extension.
- * Provides typings for Chrome extension APIs, YouTube custom elements,
- * Web Audio extensions, and SponsorBlock contracts without compiling JS.
+ * Ambient type definitions for YT Adjust Chrome Extension (v2.6.0).
+ * Chrome extension APIs come directly from `@types/chrome`.
+ * This file defines YouTube custom player APIs, Web Audio/PiP extensions,
+ * SponsorBlock contracts, live popup control payloads, and test build defines.
  */
 
-declare namespace chrome {
-  namespace storage {
-    interface StorageArea {
-      get(
-        keys?: string | string[] | Record<string, any> | null,
-        callback?: (items: Record<string, any>) => void
-      ): Promise<Record<string, any>>;
-      set(
-        items: Record<string, any>,
-        callback?: () => void
-      ): Promise<void>;
-      remove(
-        keys: string | string[],
-        callback?: () => void
-      ): Promise<void>;
-      clear(callback?: () => void): Promise<void>;
-    }
-
-    interface StorageChange {
-      oldValue?: any;
-      newValue?: any;
-    }
-
-    interface StorageChanges {
-      [key: string]: StorageChange;
-    }
-
-    interface StorageAreaChangedEvent {
-      addListener(
-        callback: (changes: StorageChanges, areaName: "sync" | "local" | "managed" | "session") => void
-      ): void;
-      removeListener(callback: (...args: any[]) => void): void;
-      hasListener(callback: (...args: any[]) => void): boolean;
-    }
-
-    const sync: StorageArea;
-    const local: StorageArea;
-    const onChanged: StorageAreaChangedEvent;
-  }
-
-  namespace runtime {
-    let lastError: { message?: string } | undefined;
-    const id: string | undefined;
-    function getURL(path: string): string;
-    function getManifest(): { version?: string; [key: string]: any };
-    function sendMessage(
-      message: any,
-      responseCallback?: (response: any) => void
-    ): Promise<any>;
-
-    interface MessageSender {
-      tab?: any;
-      frameId?: number;
-      id?: string;
-      url?: string;
-      origin?: string;
-    }
-
-    interface ExtensionMessageEvent {
-      addListener(
-        callback: (
-          message: any,
-          sender: MessageSender,
-          sendResponse: (response?: any) => void
-        ) => boolean | void
-      ): void;
-      removeListener(callback: (...args: any[]) => void): void;
-      hasListener(callback: (...args: any[]) => void): boolean;
-    }
-
-    const onMessage: ExtensionMessageEvent;
-  }
-
-  namespace tabs {
-    interface Tab {
-      id?: number;
-      url?: string;
-      active?: boolean;
-      audible?: boolean;
-    }
-
-    function query(
-      queryInfo: { url?: string | string[]; active?: boolean; currentWindow?: boolean },
-      callback: (result: Tab[]) => void
-    ): void;
-
-    function sendMessage(
-      tabId: number,
-      message: any,
-      responseCallback?: (response: any) => void
-    ): void;
-  }
-}
+/** Compile-time esbuild define: false in production dist/, true in VM test bundles. */
+declare const __YT_ADJUST_TEST__: boolean | undefined;
 
 interface Window {
   webkitAudioContext?: typeof AudioContext;
 }
+
+declare var __YT_ADJUST_SKIP_AUTO_INIT__: boolean | undefined;
+declare var __ytAdjustExports: Record<string, any> | undefined;
 
 interface HTMLVideoElement {
   requestVideoFrameCallback(
@@ -145,13 +58,18 @@ interface YouTubePlayerElement extends HTMLElement {
 }
 
 interface DocumentEventMap {
+  "yt-navigate-start": CustomEvent<{
+    response?: any;
+    endpoint?: any;
+  }>;
   "yt-navigate-finish": CustomEvent<{
     response?: any;
     endpoint?: any;
   }>;
 }
 
-interface ExtensionSettings {
+type ExtensionSettings = {
+  extensionEnabled: boolean;
   qualityEnabled: boolean;
   quality: string;
   sponsorblockEnabled: boolean;
@@ -167,7 +85,43 @@ interface ExtensionSettings {
   pipEnabled: boolean;
   pipAutoOnTabSwitch: boolean;
   pauseOtherTabsEnabled: boolean;
+};
+
+type ExtensionStats = {
+  skipsCount: number;
+  secondsSaved: number;
+};
+
+interface PlayerLiveState {
+  onWatchPage: boolean;
+  videoId: string | null;
+  title: string;
+  paused: boolean;
+  isLive: boolean;
+  isAd: boolean;
+  quality: string;
+  qualityLabel: string;
+  availableQualities: string[];
+  playbackRate: number;
+  volume: number;
+  muted: boolean;
+  boostActive: boolean;
+  boostLevel: number;
+  pipActive: boolean;
+  miniPlayerActive: boolean;
+  segmentsCount: number;
+  skippedCount: number;
 }
+
+type PlayerActionType =
+  | "SET_SPEED"
+  | "SET_QUALITY"
+  | "TOGGLE_BOOST"
+  | "CYCLE_BOOST"
+  | "TOGGLE_PIP"
+  | "TOGGLE_PLAY"
+  | "TOGGLE_MUTE"
+  | "SCROLL_TO_TOP";
 
 interface SponsorBlockSegment {
   category: string;
@@ -187,6 +141,7 @@ interface SponsorBlockProxyResponse {
   ok: boolean;
   status: number;
   data: any;
+  filtered?: boolean;
   error?: string;
   message?: string;
 }

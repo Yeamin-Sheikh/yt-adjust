@@ -4,6 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "types": ["chrome"],
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
@@ -14,12 +15,11 @@
   },
   "include": [
     "types/**/*.d.ts",
-    "background.js",
-    "content/**/*.js",
-    "popup/**/*.js"
+    "src/**/*.js"
   ],
   "exclude": [
     "node_modules",
+    "dist",
     ".agents"
   ]
 }

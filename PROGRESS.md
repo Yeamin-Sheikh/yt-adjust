@@ -2,15 +2,15 @@
 
 **Project:** YT Adjust
 **Started:** 2026-11-04
-**Last updated:** 2026-11-09 14:35 BDT (UTC+6)
+**Last updated:** 2026-12-30 18:05 BDT (UTC+6)
 
 ---
 
 ## Current status
 
 - **Phase:** Active development and hardening
-- **Progress:** 41/41 tasks complete (100%)
-- **Active task:** v2.4.5 speed button click-cycling (+0.25x steps from 1.0x up to 3.0x, resetting to 1.0x at 3.0x while keeping >3.0x scroll-only) complete
+- **Progress:** 57/57 tasks complete (100%)
+- **Active task:** v2.6.0 modular architecture, performance overhaul, Carbon Studio 3-tab popup with live controls, and dependency upgrades complete
 - **Blockers:** None
 
 ---
@@ -72,6 +72,26 @@
 - [x] Intercept same-video timestamp links (`?t=...`) while the mini-player is active to seek in-place without scrolling to the top
 - [x] Fix SponsorBlock `< 0.5s` backward-seek re-arming, chain contiguous/overlapping segments into a single seek, clamp end-of-video skips, add `minWidth: "2px"` seekbar markers, append `&trimUUIDs=5` to `skipSegments` API requests, and expand test suites to 107 passing tests (`v2.4.2`)
 
+### Phase 6: v2.5.0 Professional UI Overhaul & Helium Performance Engine
+- [x] Upgrade `background.js` to async/await with bounded Cache API SponsorBlock caching (15-min TTL, 60 entries), cross-tab in-flight deduplication, and `tab.discarded` skipping for Helium tab hibernation
+- [x] Optimize `content/isolated.js` with shared `TextEncoder`, partial-byte SHA-256 hex conversion, and in-memory `chrome.storage.onChanged` delta merging + deduplication to eliminate dual `local`+`sync` IPC storms
+- [x] Replace continuous 60fps SponsorBlock frame polling in `content/main.js` with a hybrid precision sleep-timer + `requestVideoFrameCallback` approach scheduler and pre-normalized segment cache
+- [x] Scope non-passive `wheel`/gesture listeners strictly to `#movie_player` on `/watch` pages, debounce `yt-player-volume` storage writes, auto-teardown idle multi-tab sync & lazy PiP return listeners, track `MutationObserver` lifecycles, and eliminate per-frame `isAdPlaying()` regex splits and redundant scroll DOM queries
+- [x] Redesign popup UI (`popup/popup.html`, `popup/popup.css`, `popup/popup.js`) and consolidated on-page player overlays/toasts/controls with dark studio cards, live module counter, 4-column semantic chip matrix, `base-select` dropdowns, live-fill range slider, and CSS containment
+- [x] Expand test suite to 114 passing tests, run visual QA at 125% DPI, bump version to `2.5.0`, and package `releases/yt-adjust-v2.5.0.zip`
+- [x] Fix right-click + scroll volume gesture regression by using dynamic document-capture `wheel` attachment on `mousedown(2)` / `Shift` while keeping zero idle non-passive `wheel` listeners
+- [x] Realign popup and on-page YouTube OSD bezels, snackbar toast, and borderless player buttons with YouTube's native `#0f0f0f` dark design principles (`v2.5.1`)
+
+### Phase 7: v2.6.0 Modular Architecture, Performance Engine & Carbon Studio UX
+- [x] Upgrade devDependencies (`typescript` 7.1.2, `@types/chrome` 0.3.10, `esbuild` 0.28.2), add `"types": ["chrome"]` in `tsconfig.json`, and remove redundant manual `declare namespace chrome` definitions from `types/extension.d.ts`
+- [x] Split monolithic scripts into modular ES files under `src/` (`src/shared/constants.js`, `src/background/*`, `src/content/isolated/*`, 11 modules under `src/content/main/*`, and `src/popup/*`) compiled by `scripts/build.mjs` into minified `dist/` bundles with `scripts/pack.mjs` and `scripts/check-syntax.mjs`
+- [x] Optimize `src/background/*`, `src/content/isolated/*`, and `manifest.json`: `document_start` isolated bootstrap, synchronous fast-exit `window.message` filter, sorted SponsorBlock categories, two-tier L1+L2 non-blocking SW cache with single-`videoId` IPC filtering, local-only `ytAdjustStats` tracking, and `GET_TAB_STATE`/`TAB_ACTION` live relay
+- [x] Optimize `src/content/main/*`: lazy non-watch bootstrap with 2 listeners and 0 DOM queries, O(1) cached-threshold mini-player scroll with 0 reflows per tick, CSS-driven `:is()` mini-player styling, coalesced single-pass PiP exit restore, deduplicated quality/settings paths, and full `extensionEnabled` master pause/resume
+- [x] Upgrade on-page YouTube UX: right-click speed button 1x toggle, GPU `scaleX()` volume HUD showing effective boosted percent, guarded `DynamicsCompressorNode` soft limiter with boost level cycling, color-coded SponsorBlock seekbar markers, category-accented countdown Undo toast, and hover/focus-revealed mini-player Back-to-video control
+- [x] Author `DESIGN.md` and rebuild `popup/popup.html` + `src/popup/*` as a zero-scroll 360px 3-tab Carbon Studio interface with live Now Playing controls, Master Power switch, SponsorBlock stats and presets, Shortcuts cheat-sheet, JSON Export/Import, and 5-second Reset Undo toast
+- [x] Expand test suites to 124 passing tests, add `tests/benchmark.mjs`, verify Chrome 125% DPI visual and WCAG 2.5.8 accessibility QA, and remove obsolete root monoliths
+- [x] Update `README.md`, `PROGRESS.md`, `assets/banner.svg`, and package `releases/yt-adjust-v2.6.0.zip`
+
 ---
 
 ## Session log
@@ -101,3 +121,28 @@ Reverse-engineered `Enhancer for YouTube v3.0.19` and `SponsorBlock v6.1.6` from
 - `content/main.js`, `types/extension.d.ts` - Added `resolveBestAvailableQuality()`, `persistYouTubeQualityStorage()`, `onYtPlayerUpdated()`, and `onDocumentVideoLoadedData()` to silently apply quality via `player.getAvailableQualityLevels()` and `player.setPlaybackQualityRange(q, q)` without opening `.ytp-settings-button`. Added `isSpeedmasterOverlayActive()` and `video.defaultPlaybackRate` sync in `bindSpeedVideo()`. Guarded `Shift + wheel` against `.ytp-settings-shown` / `.ytp-menu-shown`. Added `onMiniPlayerTimestampClick()` and `parseYouTubeTimeParam()` to seek in-place when clicking timestamp links while the mini-player is active. Updated `startSegmentMonitor()` to re-arm `< 0.5s` segments on rewind, chain contiguous/overlapping segments in a single seek, and clamp end-of-video skips.
 - `content/isolated.js` - Appended `&trimUUIDs=5` to the SponsorBlock `skipSegments` API query URL.
 - `tests/empirical-challenger.js`, `tests/adversarial-stress-suite.mjs`, `README.md`, `manifest.json`, `package.json`, `package-lock.json`, `background.js`, `popup/popup.html`, `popup/popup.js` - Added 4 new tests (107 total passing tests across both suites), bumped version to `2.4.2`, and packaged `releases/yt-adjust-v2.4.2.zip`.
+
+### Session 3 - 2026-11-23 (03:35 - 04:05 BDT)
+
+#### Summary
+Overhauled the popup and on-page YouTube UI to a studio-grade dark aesthetic and engineered major CPU, memory, and scroll-compositor optimizations tailored for Helium Browser. Verified with strict TypeScript checking, syntax lint, 114 passing tests, and 125% DPI visual QA screenshots.
+
+#### Changes made
+- `background.js`, `types/extension.d.ts` - Refactored to `async/await`, added cross-tab SponsorBlock in-flight deduplication and bounded Cache API persistence (15-min TTL, max 60 entries), and skipped `tab.discarded` tabs during `PAUSE_OTHER_TABS` broadcasts to respect Helium tab hibernation.
+- `content/isolated.js` - Reused a single `TextEncoder`, converted only required SHA-256 prefix bytes, and merged `chrome.storage.onChanged` deltas in memory with payload deduplication so mirrored `local` + `sync` writes fire only a single `SETTINGS_UPDATE`.
+- `content/main.js` - Replaced continuous 60fps SponsorBlock polling with a hybrid wake-timer + `requestVideoFrameCallback` approach scheduler, scoped non-passive `wheel` and gesture listeners strictly to `#movie_player` (restoring GPU compositor scrolling outside the player), added connected-node DOM caches, fixed `isAdPlaying()` to use `classList.contains()` without regex allocation, debounced `yt-player-volume` storage writes, added automatic teardown for idle multi-tab sync and lazy PiP return listeners, tracked `MutationObserver` lifecycles, and consolidated all upgraded HUDs, skip toast, speed pill, boost toggle, and seekbar hover states into one `contain: layout style paint` stylesheet.
+- `popup/popup.html`, `popup/popup.css`, `popup/popup.js` - Rebuilt popup at 356px width with zero vertical scroll at 125% DPI, grouped dark studio cards, live active-module status pill, 4-column SponsorBlock chip matrix with semantic dots, `appearance: base-select` branded selects, live-fill native range slider, standard `scrollbar-color`/`scrollbar-width` with `@supports` fallback, delegated chip listeners, and in-memory settings mirror.
+- `tests/adversarial-stress-suite.mjs`, `tests/empirical-challenger.js`, `manifest.json`, `package.json`, `package-lock.json`, `README.md` - Added 5 new performance/UI tests (114 passing total), bumped version to `2.5.0`, and packaged `releases/yt-adjust-v2.5.0.zip`.
+
+### Session 4 - 2026-12-30 (17:40 - 18:10 BDT)
+
+#### Summary
+Refactored YT Adjust from monolithic scripts into a modular ES architecture under `src/` compiled via `esbuild` to minified `dist/` bundles for `v2.6.0`. Upgraded all outdated devDependencies, landed large payload and runtime hot-path gains, shipped a redesigned 3-tab popup with live active-tab controls and master bypass, expanded the automated suite to 124 passing tests, verified Chrome 125% DPI visual and accessibility QA, and packaged `releases/yt-adjust-v2.6.0.zip`.
+
+#### Changes made
+- `package.json`, `package-lock.json`, `tsconfig.json`, `types/extension.d.ts`, `.gitignore` - Upgraded `typescript` to `7.1.2`, `@types/chrome` to `0.3.10`, and added `esbuild` `0.28.2`. Switched `tsconfig.json` to `src/**/*.js` with explicit `"types": ["chrome"]`, tracked `dist/` for zero-step unpacked loading, and removed manual Chrome namespace stubs.
+- `src/shared/constants.js`, `scripts/build.mjs`, `scripts/pack.mjs`, `scripts/check-syntax.mjs`, `manifest.json` - Created a single source of truth preserving 100% lossless v2.5.1 storage keys plus `extensionEnabled`. Added fast production builds, synchronous `buildTestBundle`, dynamic syntax checking, zero-dep ZIP packaging, `document_start` isolated loading, and expanded `exclude_matches` for `live_chat*` and `embed/*`.
+- `src/background/*`, `src/content/isolated/*` - Added two-tier L1+L2 non-blocking SponsorBlock caching with single-`videoId` SW IPC filtering cutting 60-video bucket payloads by 59.7x, sorted category URLs, synchronous fast-exit `window.message` filtering, local-only `ytAdjustStats` skip/undo counters, and `GET_TAB_STATE`/`TAB_ACTION` live popup relaying.
+- `src/content/main/*` - Split the 202 KB monolith into 11 modules (`dist/main.js` 80.56 KB, 2.45x smaller). Cut non-watch startup to 2 listeners and 0 DOM queries, made mini-player scroll O(1) with 0 DOM queries and 0 reflows, cut no-op `SETTINGS_UPDATE` latency by 71.6x, coalesced PiP exit restore, and added right-click speed reset, GPU `scaleX()` volume HUD, guarded `DynamicsCompressorNode` boost limiter, color-coded seekbar markers, countdown Undo toast, and mini-player Back-to-video control.
+- `DESIGN.md`, `popup/popup.html`, `src/popup/*` - Built the 360px zero-scroll 3-tab Carbon Studio popup with inline critical CSS, live Now Playing bar, Master Power toggle, SponsorBlock stats and category presets, Shortcuts guide, JSON Export/Import, and 5-second Reset Undo toast.
+- `tests/adversarial-stress-suite.mjs`, `tests/empirical-challenger.js`, `tests/benchmark.mjs`, `README.md`, `assets/banner.svg` - Upgraded tests to `buildTestBundle` plus `dist/` verification with 124/124 passing tests, added quantitative benchmarks, removed obsolete legacy root files, updated docs and banner to `v2.6.0`, and packaged `releases/yt-adjust-v2.6.0.zip`.

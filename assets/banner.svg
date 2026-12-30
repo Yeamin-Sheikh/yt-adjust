@@ -74,7 +74,7 @@
     <!-- Title & Tagline -->
     <text x="92" y="44" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="800" fill="url(#textGrad)" letter-spacing="-0.5">YT Adjust</text>
     <rect x="268" y="18" width="58" height="24" rx="12" fill="#ff0033" fill-opacity="0.2" stroke="#ff0033" stroke-opacity="0.4" stroke-width="1" />
-    <text x="297" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#ff4d6d" text-anchor="middle">v2.3.0</text>
+    <text x="297" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" font-weight="700" fill="#ff4d6d" text-anchor="middle">v2.6.0</text>
 
     <text x="94" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15" font-weight="400" fill="#94a3b8">The lightweight, privacy-focused YouTube enhancer for Chromium</text>
 

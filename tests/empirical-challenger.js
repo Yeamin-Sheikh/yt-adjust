@@ -16,14 +16,14 @@ const assert = require("assert");
 
 console.log("Starting Challenger 2 Empirical Stress Test Suite...\n");
 
-// Read target source files
-const mainJsPath = path.resolve(__dirname, "../content/main.js");
-const isolatedJsPath = path.resolve(__dirname, "../content/isolated.js");
-const popupJsPath = path.resolve(__dirname, "../popup/popup.js");
+// Read target source bundles via scripts/build.mjs (buildTestBundle compiles
+// modular src/ ES modules with __YT_ADJUST_TEST__ = true for VM inspection).
+const { buildTestBundle } = require("../scripts/build.mjs");
 
-const mainJsCode = fs.readFileSync(mainJsPath, "utf8");
-const isolatedJsCode = fs.readFileSync(isolatedJsPath, "utf8");
-const popupJsCode = fs.readFileSync(popupJsPath, "utf8");
+const mainJsCode = buildTestBundle("src/content/main/index.js");
+const isolatedJsCode = buildTestBundle("src/content/isolated/index.js");
+const popupJsCode = buildTestBundle("src/popup/index.js");
+const backgroundJsCode = buildTestBundle("src/background/index.js");
 
 let passedTests = 0;
 let totalTests = 0;
@@ -74,6 +74,13 @@ function createDomEnvironment(options = {}) {
         },
         contains(c) {
           return self.className.split(/\s+/).includes(c);
+        },
+        toggle(c, force) {
+          const has = this.contains(c);
+          const next = force !== undefined ? Boolean(force) : !has;
+          if (next) this.add(c);
+          else this.remove(c);
+          return next;
         },
       };
       this._textContent = "";
@@ -395,6 +402,16 @@ function createDomEnvironment(options = {}) {
       return new MockGainNode();
     }
 
+    createDynamicsCompressor() {
+      const comp = new MockAudioNode();
+      comp.threshold = { value: -24 };
+      comp.knee = { value: 30 };
+      comp.ratio = { value: 12 };
+      comp.attack = { value: 0.003 };
+      comp.release = { value: 0.25 };
+      return comp;
+    }
+
     createMediaElementSource(mediaElement) {
       createSourceCallCount++;
       // According to W3C Web Audio API specification:
@@ -467,7 +484,7 @@ function createDomEnvironment(options = {}) {
 }
 
 // -----------------------------------------------------------------------------
-// Test Runner using VM context for content/main.js
+// Test Runner using VM context for modular src/content/main/index.js
 // -----------------------------------------------------------------------------
 function loadMainJsInContext(domEnv, overrideInit = false) {
   const context = vm.createContext({
@@ -495,48 +512,13 @@ function loadMainJsInContext(domEnv, overrideInit = false) {
     setInterval,
     clearInterval,
     console,
+    __YT_ADJUST_SKIP_AUTO_INIT__: Boolean(overrideInit),
   });
 
-  // Execute main.js script
-  let code = mainJsCode;
-  if (overrideInit) {
-    // Prevent immediate auto-init so we can inspect internals before lifecycle runs
-    code = code.replace("init();", "// init();");
+  vm.runInContext(mainJsCode, context);
+  if (context.__ytAdjustExports && typeof context.__ytAdjustExports === "object") {
+    Object.assign(context, context.__ytAdjustExports);
   }
-  code += `
-; globalThis.state = state;
-globalThis.activateMiniPlayer = activateMiniPlayer;
-globalThis.deactivateMiniPlayer = deactivateMiniPlayer;
-globalThis.applyQuality = applyQuality;
-globalThis.setQualityViaMenu = setQualityViaMenu;
-globalThis.isPremiumQualityOption = isPremiumQualityOption;
-globalThis.findQualityOption = findQualityOption;
-globalThis.dismissPremiumModal = dismissPremiumModal;
-globalThis.ensureAudioPipeline = ensureAudioPipeline;
-globalThis.toggleBoost = toggleBoost;
-globalThis.showSkipToast = showSkipToast;
-globalThis.dismissSkipToast = dismissSkipToast;
-globalThis.renderSeekbarOverlay = renderSeekbarOverlay;
-globalThis.showVolumeOverlay = showVolumeOverlay;
-globalThis.showSpeedOverlay = showSpeedOverlay;
-globalThis.injectSpeedButton = injectSpeedButton;
-globalThis.injectBoostButton = injectBoostButton;
-globalThis.setupVolumeGesture = setupVolumeGesture;
-globalThis.setupPictureInPicture = setupPictureInPicture;
-globalThis.bindPipVideo = bindPipVideo;
-globalThis.checkPipReturn = checkPipReturn;
-globalThis.exitAutoPip = exitAutoPip;
-globalThis.isAdPlaying = isAdPlaying;
-globalThis.startSegmentMonitor = startSegmentMonitor;
-globalThis.stopSegmentMonitor = stopSegmentMonitor;
-globalThis.handleSegmentsUpdate = handleSegmentsUpdate;
-globalThis.handleSettingsUpdate = handleSettingsUpdate;
-globalThis.bindSpeedVideo = bindSpeedVideo;
-globalThis.onNavigate = onNavigate;
-globalThis.isLiveStream = isLiveStream;
-globalThis.syncMiniPlayerTheaterToggle = syncMiniPlayerTheaterToggle;
-`;
-  vm.runInContext(code, context);
   return context;
 }
 
@@ -1124,10 +1106,17 @@ console.log("\n--- SECTION 3: TrustedHTML CSP Compliance ---");
 
 runTest("Static verification: zero innerHTML / outerHTML / insertAdjacentHTML occurrences in code", () => {
   const files = [
-    { name: "content/main.js", code: mainJsCode },
-    { name: "content/isolated.js", code: isolatedJsCode },
-    { name: "popup/popup.js", code: popupJsCode },
+    { name: "src/content/main (bundle)", code: mainJsCode },
+    { name: "src/content/isolated (bundle)", code: isolatedJsCode },
+    { name: "src/popup (bundle)", code: popupJsCode },
+    { name: "src/background (bundle)", code: backgroundJsCode },
   ];
+  for (const distName of ["dist/main.js", "dist/isolated.js", "dist/popup.js", "dist/background.js"]) {
+    const abs = path.resolve(__dirname, "..", distName);
+    if (fs.existsSync(abs)) {
+      files.push({ name: distName, code: fs.readFileSync(abs, "utf8") });
+    }
+  }
 
   // Match active code occurrences after stripping comments
   const innerHtmlRegex = /(innerHTML|outerHTML|insertAdjacentHTML)\s*(=|\()/;
@@ -1411,14 +1400,17 @@ runTest("Volume gestures handle null and non-function player methods with video 
 
   ctx.setupVolumeGesture();
 
-  // Find the wheel listener registered on document
-  const wheelListeners = env.eventListeners.get("wheel") || [];
-  assert.ok(wheelListeners.length > 0, "Wheel listener registered");
-  const wheelHandler = wheelListeners[0].listener;
+  // Idle state: document must have ZERO non-passive wheel listeners (preserves GPU compositor scrolling)
+  assert.strictEqual((env.eventListeners.get("wheel") || []).length, 0, "document has ZERO idle non-passive wheel listeners");
 
-  // Simulate right-click depression
-  ctx.state.rightMouseDown = true;
+  // Simulate right-click press over video -> dynamically attaches document capture wheel listener
   ctx.state.settings.volumeGestureEnabled = true;
+  env.document.dispatchEvent({ type: "mousedown", button: 2, target: video });
+  assert.strictEqual(ctx.state.rightMouseDown, true, "mousedown(2) inside player sets rightMouseDown");
+
+  const wheelListeners = env.eventListeners.get("wheel") || [];
+  assert.ok(wheelListeners.length > 0, "Dynamic document capture wheel listener attached while right-click is held");
+  const wheelHandler = wheelListeners[0].listener;
 
   // Simulate wheel scroll up (direction > 0)
   const wheelEvent = {
@@ -1441,6 +1433,11 @@ runTest("Volume gestures handle null and non-function player methods with video 
   assert.strictEqual(threw, false, "Wheel handler must not throw when player methods are missing");
   assert.strictEqual(video.volume, 0.55, "Fell back to video.volume (50% + 5% = 55%)");
   assert.strictEqual(video.muted, false, "Fell back to video.muted = false on auto-unmute");
+
+  // Release right-click -> detaches temporary document wheel listener immediately
+  env.document.dispatchEvent({ type: "mouseup", button: 2, target: video });
+  assert.strictEqual(ctx.state.rightMouseDown, false, "mouseup(2) clears rightMouseDown");
+  assert.strictEqual((env.eventListeners.get("wheel") || []).length, 0, "document wheel listener detached after mouseup");
 });
 
 runTest("toggleBoost handles missing getVolume method on player", () => {
@@ -2475,7 +2472,8 @@ async function runTestAsync(name, fn) {
     env.document.body.appendChild(player);
     env.elements.set("movie_player", moviePlayer);
 
-    // Register mini-player listeners via SETTINGS_UPDATE
+    // Register mini-player listeners via SETTINGS_UPDATE (initialize bridge listener first)
+    ctx.init();
     ctx.state.settings.miniPlayerEnabled = false;
     env.window.dispatchEvent({
       type: "message",
@@ -2876,7 +2874,7 @@ async function runTestAsync(name, fn) {
     assert.strictEqual(fullBleed.style.minHeight, "695px", "Applied clamped 695px minHeight to #full-bleed-container");
   });
 
-  runTest("Monotone seekbar markers & Configurable Volume Boost (150% / 200% / 300%)", () => {
+  runTest("Color-coded seekbar markers (CATEGORY_ACCENTS) & Configurable Volume Boost (150% / 200% / 300%)", () => {
     const env = createDomEnvironment();
     const ctx = loadMainJsInContext(env, true);
 
@@ -2902,10 +2900,9 @@ async function runTestAsync(name, fn) {
 
     const overlay = env.document.getElementById("yt-adjust-seekbar-overlay");
     assert.ok(overlay, "Seekbar overlay mounted");
-    assert.strictEqual(overlay.children[0].style.backgroundColor, "#fff", "Sponsor marker uses monotone #fff");
-    assert.strictEqual(overlay.children[0].style.opacity, "0.35", "Sponsor marker uses 0.35 resting opacity");
-    assert.strictEqual(overlay.children[0].title, "Sponsor (20s)", "Sponsor marker has tooltip title");
-    assert.strictEqual(overlay.children[1].style.backgroundColor, "#fff", "Self-promo marker uses monotone #fff");
+    assert.strictEqual(overlay.children[0].style.backgroundColor, "#22c55e", "Sponsor marker uses green CATEGORY_ACCENTS");
+    assert.strictEqual(overlay.children[0].title, "Sponsor (0:20)", "Sponsor marker has formatted m:ss tooltip title");
+    assert.strictEqual(overlay.children[1].style.backgroundColor, "#eab308", "Self-promo marker uses yellow CATEGORY_ACCENTS");
 
     // Configurable Volume Boost: switch to 200% (2.0) and 300% (3.0)
     ctx.state.settings.volumeBoostLevel = 2;
@@ -2994,6 +2991,7 @@ async function runTestAsync(name, fn) {
     env.document.pictureInPictureElement = dom.video;
     ctx.state.pipAutoTriggered = true;
 
+    ctx.init();
     env.window.dispatchEvent({
       type: "message",
       source: env.window,
@@ -3323,13 +3321,292 @@ async function runTestAsync(name, fn) {
       assert.strictEqual(video.playbackRate, expected, `Click advanced playbackRate to ${expected}x`);
       assert.strictEqual(ctx.state.customPlaybackRate, expected, `customPlaybackRate synced to ${expected}x`);
     }
-    assert.strictEqual(badge.style.display, "none", "Badge hidden when cycled back to 1.0x");
+    assert.strictEqual(speedBtn.classList.contains("yt-adjust-speed-active"), false, "Active class removed when cycled back to 1.0x");
+    assert.strictEqual(badge.textContent, "", "Badge text cleared when cycled back to 1.0x");
 
     // If user scrolled above 3.0x (e.g. 3.5x), clicking must reset to 1.0x and never increase further
     video.playbackRate = 3.5;
     ctx.state.customPlaybackRate = 3.5;
     speedBtn.click();
     assert.strictEqual(video.playbackRate, 1.0, "Click at 3.5x resets to 1.0x without increasing above 3x");
+  });
+
+  runTest("Hybrid SponsorBlock scheduler: sleeps via precision timer when segment is >0.75s away and cancels timer on pause", () => {
+    const env = createDomEnvironment();
+    const ctx = loadMainJsInContext(env, true);
+
+    const player = env.document.createElement("div");
+    player.id = "movie_player";
+    const video = env.document.createElement("video");
+    video.className = "html5-main-video";
+    video.isConnected = true;
+    video.paused = false;
+    video.seeking = false;
+    video.playbackRate = 1.0;
+    video.currentTime = 10;
+    video.duration = 600;
+
+    let rVFCCount = 0;
+    video.requestVideoFrameCallback = () => {
+      rVFCCount++;
+      return rVFCCount;
+    };
+    video.cancelVideoFrameCallback = () => {};
+    player.appendChild(video);
+    env.document.body.appendChild(player);
+    env.elements.set("movie_player", player);
+
+    // Segment is 190 seconds ahead -> must NOT schedule 60fps rVFC polling!
+    ctx.state.segments = [{ segment: [200, 230], UUID: "far-seg", category: "sponsor" }];
+    ctx.startSegmentMonitor();
+    assert.strictEqual(rVFCCount, 0, "Distant segment (>0.75s away) burns ZERO 60fps video frame callbacks");
+    assert.strictEqual(ctx.state._segmentMonitorMode, "timer", "Uses single precision wake timer for distant segment");
+    assert.notStrictEqual(ctx.state.skipAnimationFrame, null, "Wake timer handle recorded");
+
+    // Pausing video must cancel pending wake timer immediately (0 idle timers)
+    video.paused = true;
+    video.dispatchEvent({ type: "pause" });
+    assert.strictEqual(ctx.state.skipAnimationFrame, null, "Pending wake timer cleared on video pause");
+    assert.strictEqual(ctx.state._segmentMonitorMode, null, "Monitor mode reset on video pause");
+  });
+
+  runTest("Multi-tab sync lazy lifecycle: attaches zero listeners when disabled and tears down cleanly when toggled off", () => {
+    const env = createDomEnvironment();
+    const ctx = loadMainJsInContext(env, true);
+
+    // Strictly lazy: calling setupMultiTabSync while pauseOtherTabsEnabled is false attaches 0 listeners
+    ctx.setupMultiTabSync();
+    assert.strictEqual((env.eventListeners.get("timeupdate") || []).length, 0, "Zero idle timeupdate listeners while disabled");
+
+    // Enabling pauseOtherTabsEnabled attaches timeupdate; disabling tears it down immediately
+    ctx.handleSettingsUpdate({ pauseOtherTabsEnabled: true });
+    assert.ok((env.eventListeners.get("timeupdate") || []).length > 0, "timeupdate registered when pauseOtherTabsEnabled is true");
+
+    ctx.handleSettingsUpdate({ pauseOtherTabsEnabled: false });
+    assert.strictEqual((env.eventListeners.get("timeupdate") || []).length, 0, "timeupdate listener removed once pauseOtherTabsEnabled turns false");
+  });
+
+  // =========================================================================
+  // SECTION 7: v2.6.0 Performance, Master Power & On-Page UX Guarantees
+  // =========================================================================
+  console.log("\n--- SECTION 7: v2.6.0 Performance, Master Power & On-Page UX ---");
+
+  runTest("Lazy non-watch bootstrap: attaches only 2 listeners and performs 0 DOM queries on Home page", () => {
+    const env = createDomEnvironment();
+    env.window.location.pathname = "/";
+    env.window.location.search = "";
+    let queryCount = 0;
+    const origGetById = env.document.getElementById.bind(env.document);
+    const origQS = env.document.querySelector.bind(env.document);
+    env.document.getElementById = (id) => { queryCount++; return origGetById(id); };
+    env.document.querySelector = (s) => { queryCount++; return origQS(s); };
+
+    loadMainJsInContext(env, false);
+    const totalListeners = Array.from(env.eventListeners.values()).reduce((sum, arr) => sum + arr.length, 0);
+    assert.strictEqual(queryCount, 0, "Non-watch page performs 0 DOM queries during init()");
+    assert.strictEqual(totalListeners, 2, "Non-watch page registers only yt-navigate-finish + window.message");
+  });
+
+  runTest("Master power toggle (extensionEnabled): tears down watch buttons/speed/boost when paused and restores cleanly", () => {
+    const env = createDomEnvironment();
+    const ctx = loadMainJsInContext(env, true);
+
+    const player = env.document.createElement("div");
+    player.id = "movie_player";
+    const rightControlsLeft = env.document.createElement("div");
+    rightControlsLeft.className = "ytp-right-controls-left";
+    const settingsBtn = env.document.createElement("button");
+    settingsBtn.className = "ytp-settings-button";
+    rightControlsLeft.appendChild(settingsBtn);
+    const volumeArea = env.document.createElement("div");
+    volumeArea.className = "ytp-volume-area";
+    const video = env.document.createElement("video");
+    video.className = "html5-main-video";
+    video.playbackRate = 1.75;
+    video.volume = 0.8;
+    player.appendChild(video);
+    player.appendChild(rightControlsLeft);
+    player.appendChild(volumeArea);
+    env.document.body.appendChild(player);
+    env.elements.set("movie_player", player);
+
+    ctx.injectSpeedButton();
+    ctx.injectBoostButton();
+    assert.ok(env.document.getElementById("yt-adjust-speed-btn"), "Speed button mounted before pause");
+    assert.ok(env.document.getElementById("yt-adjust-boost-btn"), "Boost button mounted before pause");
+
+    // Pause extension globally
+    ctx.handleSettingsUpdate({ extensionEnabled: false });
+    assert.strictEqual(env.document.getElementById("yt-adjust-speed-btn"), null, "Speed button removed when paused");
+    assert.strictEqual(env.document.getElementById("yt-adjust-boost-btn"), null, "Boost button removed when paused");
+    assert.strictEqual(video.playbackRate, 1.0, "Video speed reset to 1.0x when paused");
+
+    // Resume extension globally
+    ctx.handleSettingsUpdate({ extensionEnabled: true });
+    assert.ok(env.document.getElementById("yt-adjust-speed-btn"), "Speed button restored on resume");
+    assert.ok(env.document.getElementById("yt-adjust-boost-btn"), "Boost button restored on resume");
+  });
+
+  runTest("O(1) mini-player scroll hot path: zero getBoundingClientRect() reflows after initial threshold cache", () => {
+    const env = createDomEnvironment();
+    env.window.scrollY = 0;
+    const ctx = loadMainJsInContext(env, true);
+
+    let rectCalls = 0;
+    const container = env.document.createElement("div");
+    container.id = "player-container";
+    container.getBoundingClientRect = () => {
+      rectCalls++;
+      return { top: 56, bottom: 776, left: 0, right: 1280, width: 1280, height: 720 };
+    };
+    env.document.body.appendChild(container);
+    const ytdPlayer = env.document.createElement("ytd-player");
+    const moviePlayer = env.document.createElement("div");
+    moviePlayer.id = "movie_player";
+    ytdPlayer.appendChild(moviePlayer);
+    container.appendChild(ytdPlayer);
+    env.elements.set("movie_player", moviePlayer);
+
+    ctx.setupMiniPlayer();
+    const scrollHandler = (env.eventListeners.get("scroll") || [])[0].listener;
+
+    // First scroll primes _triggerThresholdY
+    env.window.scrollY = 100;
+    scrollHandler();
+    const callsAfterPrime = rectCalls;
+
+    // Next 100 scroll ticks stay strictly O(1) with ZERO getBoundingClientRect calls
+    for (let i = 0; i < 100; i++) {
+      env.window.scrollY = 120 + i * 2;
+      scrollHandler();
+    }
+    assert.strictEqual(rectCalls, callsAfterPrime, "Cached O(1) scroll path must issue 0 getBoundingClientRect reflows");
+  });
+
+  runTest("Speed button right-click: toggles instantly between 1.0x and last custom speed", () => {
+    const env = createDomEnvironment();
+    const ctx = loadMainJsInContext(env, true);
+
+    const player = env.document.createElement("div");
+    player.id = "movie_player";
+    const rightControlsLeft = env.document.createElement("div");
+    rightControlsLeft.className = "ytp-right-controls-left";
+    const settingsBtn = env.document.createElement("button");
+    settingsBtn.className = "ytp-settings-button";
+    rightControlsLeft.appendChild(settingsBtn);
+    const video = env.document.createElement("video");
+    video.className = "html5-main-video";
+    video.playbackRate = 1.0;
+    player.appendChild(video);
+    player.appendChild(rightControlsLeft);
+    env.document.body.appendChild(player);
+    env.elements.set("movie_player", player);
+
+    ctx.injectSpeedButton();
+    const speedBtn = env.document.getElementById("yt-adjust-speed-btn");
+
+    // Advance to 1.5x (2 clicks)
+    speedBtn.click();
+    speedBtn.click();
+    assert.strictEqual(video.playbackRate, 1.5);
+
+    // Right-click -> instant 1.0x reset
+    let prevented = false;
+    speedBtn.dispatchEvent({ type: "contextmenu", preventDefault: () => { prevented = true; }, stopImmediatePropagation: () => {} });
+    assert.strictEqual(prevented, true, "Right-click prevents context menu");
+    assert.strictEqual(video.playbackRate, 1.0, "Right-click resets 1.5x -> 1.0x in 1 click");
+
+    // Right-click again -> toggles back to last custom speed 1.5x
+    speedBtn.dispatchEvent({ type: "contextmenu", preventDefault: () => {}, stopImmediatePropagation: () => {} });
+    assert.strictEqual(video.playbackRate, 1.5, "Second right-click restores last custom speed 1.5x");
+  });
+
+  runTest("Volume HUD GPU scaleX bar, guarded DynamicsCompressorNode limiter, and wheel/right-click boost cycling", () => {
+    const env = createDomEnvironment();
+    const ctx = loadMainJsInContext(env, true);
+
+    const player = env.document.createElement("div");
+    player.id = "movie_player";
+    const volumeArea = env.document.createElement("div");
+    volumeArea.className = "ytp-volume-area";
+    const video = env.document.createElement("video");
+    video.className = "html5-main-video";
+    video.volume = 0.8;
+    player.appendChild(video);
+    player.appendChild(volumeArea);
+    env.document.body.appendChild(player);
+    env.elements.set("movie_player", player);
+
+    // 1. Volume HUD uses GPU transform: scaleX(...)
+    ctx.showVolumeOverlay(75, false, 1.0);
+    const bar = env.document.getElementById("yt-adjust-volume-bar");
+    assert.ok(bar, "Volume HUD bar exists");
+    assert.ok(String(bar.style.transform || "").includes("scaleX("), "Volume bar animates via GPU transform: scaleX()");
+
+    // 2. Boost pipeline wires DynamicsCompressorNode soft limiter between gainNode and destination
+    ctx.toggleBoost();
+    assert.strictEqual(ctx.state.boostActive, true);
+    assert.notStrictEqual(ctx.state.gainNode.connectedTo, ctx.state.audioContext.destination, "gainNode routes through soft-limiter DynamicsCompressorNode instead of directly to destination");
+    assert.strictEqual(ctx.state.gainNode.connectedTo.connectedTo, ctx.state.audioContext.destination, "soft-limiter DynamicsCompressorNode connects to AudioContext.destination");
+
+    // 3. Cycle boost level 1.5 -> 2 -> 3 -> 1.5
+    ctx.cycleBoostLevel(1);
+    assert.strictEqual(ctx.state.settings.volumeBoostLevel, 2);
+    assert.strictEqual(ctx.state.gainNode.gain.value, 2);
+    ctx.cycleBoostLevel(1);
+    assert.strictEqual(ctx.state.settings.volumeBoostLevel, 3);
+    assert.strictEqual(ctx.state.gainNode.gain.value, 3);
+    ctx.cycleBoostLevel(1);
+    assert.strictEqual(ctx.state.settings.volumeBoostLevel, 1.5);
+  });
+
+  runTest("SponsorBlock reports STAT_SEGMENT_SKIPPED on skip and negative delta on Undo toast click", () => {
+    const env = createDomEnvironment();
+    const statMsgs = [];
+    env.window.postMessage = (msg) => {
+      if (msg && msg.source === "yt-adjust-main" && msg.type === "STAT_SEGMENT_SKIPPED") {
+        statMsgs.push(msg);
+      }
+    };
+    const ctx = loadMainJsInContext(env, true);
+
+    const player = env.document.createElement("div");
+    player.id = "movie_player";
+    const video = env.document.createElement("video");
+    video.className = "html5-main-video";
+    video.isConnected = true;
+    video.paused = false;
+    video.seeking = false;
+    video.duration = 200;
+    video.currentTime = 12;
+    let frameCb = null;
+    video.requestVideoFrameCallback = (cb) => { frameCb = cb; return 1; };
+    video.cancelVideoFrameCallback = () => {};
+    player.appendChild(video);
+    env.document.body.appendChild(player);
+    env.elements.set("movie_player", player);
+
+    ctx.state.settings.sponsorblockEnabled = true;
+    ctx.state.settings.sponsorblockNotify = true;
+    ctx.state.segments = [{ segment: [10, 35], category: "sponsor", UUID: "stat-seg-1" }];
+    ctx.startSegmentMonitor();
+    frameCb();
+
+    assert.strictEqual(statMsgs.length, 1, "Reports STAT_SEGMENT_SKIPPED on skip");
+    assert.strictEqual(statMsgs[0].deltaCount, 1);
+    assert.strictEqual(statMsgs[0].deltaSeconds, 25);
+
+    // Click Undo inside toast -> decrements stat cleanly
+    const toast = env.document.getElementById("yt-adjust-toast");
+    assert.ok(toast, "Undo toast mounted");
+    const undoBtn = toast.querySelector("button");
+    assert.ok(undoBtn, "Undo button exists in toast");
+    undoBtn.click();
+
+    assert.strictEqual(statMsgs.length, 2, "Reports negative STAT_SEGMENT_SKIPPED on Undo");
+    assert.strictEqual(statMsgs[1].deltaCount, -1);
+    assert.strictEqual(statMsgs[1].deltaSeconds, -25);
+    ctx.stopSegmentMonitor();
   });
 
   console.log(`\nStress test suite completed: ${passedTests}/${totalTests} tests passed.`);
